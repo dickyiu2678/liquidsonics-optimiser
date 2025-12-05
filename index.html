@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Optimal Purchase Planner</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 20px auto;
+      padding: 0 10px;
+      line-height: 1.5;
+    }
+    h1, h2, h3 {
+      margin-top: 30px;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 5px;
+    }
+    .section {
+      margin-bottom: 20px;
+    }
+    .checkbox-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .checkbox-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-safe: nowrap;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      background: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    button:hover {
+      background: #45a049;
+    }
+    .result {
+      margin-top: 20px;
+      padding: 15px;
+      background: #f9f9f9;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      font-family: monospace;
+    }
+    .error {
+      color: red;
+    }
+    .config-section {
+      margin-top: 30px;
+      padding: 15px;
+      background: #f0f8ff;
+      border-radius: 6px;
+      border-left: 4px solid #2196F3;
+    }
+    .config-item {
+      margin: 8px 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .config-label {
+      font-weight: bold;
+      min-width: 200px;
+    }
+    .number-input {
+      width: 80px;
+      padding: 4px;
+    }
+    .note {
+      font-size: 0.9em;
+      color: #666;
+      font-style: italic;
+      margin-top: 8px;
+    }
+    .toggle-btn {
+      font-size: 0.9em;
+      padding: 4px 10px;
+      margin-left: 12px;
+      background: #e0e0e0;
+      border: 1px solid #aaa;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .toggle-btn:hover {
+      background: #d0d0d0;
+    }
+    .collapsible-content {
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Optimal Purchase Planner</h1>
+  <p class="note">All deals reflect <strong>2025 Black Friday</strong> configurations.</p>
+
+  <!-- Ownership & Targets -->
+  <div class="section">
+    <h2>✅ Products You Already Own</h2>
+    <div id="ownedCheckboxes" class="checkbox-group"></div>
+  </div>
+
+  <div class="section">
+    <h2>🎯 Target Products You Want</h2>
+    <div id="targetCheckboxes" class="checkbox-group"></div>
+  </div>
+
+  <!-- Product Coupon Editor (Collapsible) -->
+  <div class="config-section">
+    <h2>
+      🎟️ Edit Product Discounts (Coupon Multiplier)
+      <button type="button" onclick="toggleSection('couponEditor')" class="toggle-btn">▼ Show</button>
+    </h2>
+    <p class="note">Coupon = 0.7 means 30% off. Lower = better discount.</p>
+    <div id="couponEditor" class="collapsible-content" style="display:none;"></div>
+  </div>
+
+  <!-- Purchase Availability & Price Editor (Collapsible) -->
+  <div class="config-section">
+    <h2>
+      🛒 Edit Purchase Options
+      <button type="button" onclick="toggleSection('purchaseEditor')" class="toggle-btn">▼ Show</button>
+    </h2>
+    <p class="note">Uncheck "Available" to disable an offer. Edit prices as needed.</p>
+    <div id="purchaseEditor" class="collapsible-content" style="display:none;"></div>
+  </div>
+
+  <button onclick="runOptimizer()">Find Optimal Purchase Plan</button>
+  <div id="result" class="result"></div>
+
+  <script>
+    // ======================
+    // Toggle helper
+    // ======================
+    function toggleSection(id) {
+        const content = document.getElementById(id);
+        const btn = event.target;
+        if (content.style.display === 'none') {
+            content.style.display = 'block';
+            btn.textContent = '▲ Hide';
+        } else {
+            content.style.display = 'none';
+            btn.textContent = '▼ Show';
+        }
+    }
+
+    // ======================
+    // DATA MODEL
+    // ======================
+    const products = [
+        { key: "CR",  name: "Cinematic Rooms",                  family: "CR", coupon: 0.8 },
+        { key: "CRP", name: "Cinematic Rooms Professional",     family: "CR", coupon: 0.7 },
+        { key: "SH",  name: "Seventh Heaven",                   family: "SH", coupon: 0.95 },
+        { key: "SHP", name: "Seventh Heaven Professional",      family: "SH", coupon: 0.75 },
+        { key: "LP",  name: "Lustrous Plates",                  family: "LP", coupon: 0.8 },
+        { key: "LPS", name: "Lustrous Plates Surround",         family: "LP", coupon: 0.775 },
+        { key: "R3",  name: "Reverberate 3",                    family: "R3", coupon: 0.9 },
+        { key: "TCL", name: "Tai Chi Lite",                     family: "TC", coupon: 0.9 },
+        { key: "TC",  name: "Tai Chi",                          family: "TC", coupon: 0.8 },
+        { key: "HDC", name: "HD Cart",                          family: "HDC", coupon: 0.8 },
+        { key: "ILL", name: "Illusion",                         family: "ILL", coupon: 0.775 },
+        { key: "M7L", name: "M7 Link",                          family: "M7L", coupon: 0.8 }
+    ];
+
+    const originalPurchases = [
+        { key: "CR",            label: "Cinematic Rooms",                                                       content: ["CR"], price: 129 },
+        { key: "CRP",           label: "Cinematic Rooms Professional",                                          content: ["CRP"], price: 249 },
+        { key: "CRP-upgrade",   label: "Cinematic Rooms Standard to Professional Upgrade",                      content: ["CRP"], price: 120, prereq: "CR" },
+        { key: "SH",            label: "Seventh Heaven",                                                        content: ["SH"], price: 49 },
+        { key: "SHP",           label: "Seventh Heaven Professional",                                           content: ["SHP"], price: 179 },
+        { key: "SHP-upgrade",   label: "Seventh Heaven Standard To Professional Upgrade",                       content: ["SHP"], price: 130, prereq: "SH" },
+        { key: "SH-SHP",        label: "Seventh Heaven with Seventh Heaven Professional Bundle",                content: ["SH", "SHP"], price: 199 },
+        { key: "R3",            label: "Reverberate 3",                                                         content: ["R3"], price: 49 },
+        { key: "LP",            label: "Lustrous Plates",                                                       content: ["LP"], price: 99 },
+        { key: "LP-SH",         label: "Lustrous Plates with Seventh Heaven Bundle",                            content: ["LP", "SH"], price: 149 },
+        { key: "LPS",           label: "Lustrous Plates Surround",                                              content: ["LPS"], price: 149 },
+        { key: "LPS-upgrade",   label: "Lustrous Plates to Lustrous Plates Surround Upgrade",                   content: ["LPS"], price: 50, prereq: "LP" },
+        { key: "LPS-CRP",       label: "Cinematic Rooms Professional with Lustrous Plates Surround Bundle",     content: ["LPS", "CRP"], price: 399 },
+        { key: "ILL",           label: "Illusion",                                                              content: ["ILL"], price: 99 },
+        { key: "ILL-LP",        label: "Illusion with Lustrous Plates Bundle",                                  content: ["ILL", "LP"], price: 199 },
+        { key: "TC",            label: "Tai Chi",                                                               content: ["TC"], price: 99 },
+        { key: "TCL",           label: "Tai Chi Lite",                                                          content: ["TCL"], price: 29 },
+        { key: "TC-upgrade",    label: "Tai Chi (Lite To Standard Upgrade)",                                    content: ["TC"], price: 70, prereq: "TCL" },
+        { key: "HDC",           label: "HD Cart",                                                               content: ["HDC"], price: 99 },
+        { key: "M7L",           label: "M7 Link",                                                               content: ["M7L"], price: 99 },
+        { key: "ultimate",      label: "Ultimate Reverb Suite",                                                 content: ["CRP", "SHP", "SH", "TC", "LPS", "HDC", "R3", "ILL"], price: 579 },
+        { key: "immersive",     label: "Immersive Suite",                                                       content: ["CRP", "SHP", "TC", "LPS", "HDC"], price: 549 },
+        { key: "professional",  label: "Professional Bundle",                                                   content: ["CRP", "SHP"], price: 349 },
+        { key: "essential",     label: "Reverb Essentials Suite",                                               content: ["SH", "TCL", "R3"], price: 119 },
+        { key: "CR-SH",         label: "Cinematic Rooms with Seventh Heaven Bundle",                            content: ["CR", "SH"], price: 169 },
+        { key: "CR-LP",         label: "Cinematic Rooms with Lustrous Plates Bundle",                           content: ["CR", "LP"], price: 229 },
+        { key: "CR-LP-R3",      label: "Cinematic Rooms with Lustrous Plates & Reverberate 3 Bundle",           content: ["CR", "LP", "R3"], price: 279 },
+        { key: "liquidsonics",  label: "LiquidSonics Reverb Bundle",                                            content: ["CRP", "SHP", "SH", "LPS", "R3", "ILL"], price: 479 },
+        { key: "surround",      label: "LiquidSonics Surround Bundle",                                          content: ["CRP", "SHP", "SH", "LPS"], price: 449 },
+        { key: "SHP-LP",        label: "Seventh Heaven Professional with Lustrous Plates Bundle",               content: ["SHP", "LP"], price: 269 },
+        { key: "SHP-ILL",       label: "Seventh Heaven Professional with Illusion Bundle",                      content: ["SHP", "ILL"], price: 269 },
+        { key: "SHP-LP-ILL",    label: "Seventh Heaven Professional with Lustrous Plates & Illusion Bundle",    content: ["SHP", "LP", "ILL"], price: 349 },
+        { key: "M7L-SH",        label: "M7 Link with Seventh Heaven Bundle",                                    content: ["M7L", "SH"], price: 149 },
+        { key: "M7L-SHP",       label: "M7 Link with Seventh Heaven Professional Bundle",                       content: ["M7L", "SHP"], price: 249 }
+    ];
+
+    // ======================
+    // STATE
+    // ======================
+    let currentProductCoupons = {};
+    let currentPurchaseConfigs = {};
+
+    function initConfigs() {
+        products.forEach(p => {
+            currentProductCoupons[p.key] = p.coupon;
+        });
+        originalPurchases.forEach(p => {
+            currentPurchaseConfigs[p.key] = {
+                enabled: true,
+                price: p.price
+            };
+        });
+    }
+
+    function getDynamicProductMap() {
+        const map = {};
+        products.forEach(p => {
+            map[p.key] = {
+                ...p,
+                coupon: currentProductCoupons[p.key] ?? p.coupon
+            };
+        });
+        return map;
+    }
+
+    function getProductName(key) {
+        return products.find(p => p.key === key)?.name || key;
+    }
+
+    // ======================
+    // RENDER
+    // ======================
+    function renderCheckboxes() {
+        const ownedContainer = document.getElementById('ownedCheckboxes');
+        const targetContainer = document.getElementById('targetCheckboxes');
+
+        ownedContainer.innerHTML = '';
+        targetContainer.innerHTML = '';
+
+        products.forEach(p => {
+            const ownedDiv = document.createElement('label');
+            ownedDiv.className = 'checkbox-item';
+            ownedDiv.innerHTML = `<input type="checkbox" id="owned-${p.key}"> ${p.name}`;
+            ownedContainer.appendChild(ownedDiv);
+
+            const targetDiv = document.createElement('label');
+            targetDiv.className = 'checkbox-item';
+            targetDiv.innerHTML = `<input type="checkbox" id="target-${p.key}"> ${p.name}`;
+            targetContainer.appendChild(targetDiv);
+        });
+    }
+
+    function renderCouponEditor() {
+        const container = document.getElementById('couponEditor');
+        container.innerHTML = '';
+        products.forEach(p => {
+            const id = `coupon-${p.key}`;
+            const div = document.createElement('div');
+            div.className = 'config-item';
+            div.innerHTML = `
+                <span class="config-label">${p.name}</span>
+                <input type="number" class="number-input" id="${id}" 
+                       value="${p.coupon}" min="0" max="1" step="0.001">
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function renderPurchaseEditor() {
+        const container = document.getElementById('purchaseEditor');
+        container.innerHTML = '';
+
+        originalPurchases.forEach(p => {
+            const availId = `avail-${p.key}`;
+            const priceId = `price-${p.key}`;
+            const productList = p.content.map(k => getProductName(k)).join(', ');
+            const prereqNote = p.prereq ? ` | Trades in: ${getProductName(p.prereq)}` : '';
+
+            const div = document.createElement('div');
+            div.className = 'config-item';
+            div.innerHTML = `
+                <label style="display:flex;align-items:center;gap:6px;min-width:300px;">
+                    <input type="checkbox" id="${availId}" checked> ${p.label}
+                </label>
+                <input type="number" class="number-input" id="${priceId}" value="${p.price}" min="0" step="1"> USD
+                <span style="font-size:0.85em;color:#555;">(${productList}${prereqNote})</span>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    // ======================
+    // COLLECT CONFIG
+    // ======================
+    function collectCurrentConfig() {
+        products.forEach(p => {
+            const input = document.getElementById(`coupon-${p.key}`);
+            const val = parseFloat(input?.value);
+            currentProductCoupons[p.key] = isNaN(val) || val < 0 || val > 1 ? p.coupon : val;
+        });
+
+        originalPurchases.forEach(p => {
+            const avail = document.getElementById(`avail-${p.key}`).checked;
+            const priceInput = document.getElementById(`price-${p.key}`);
+            const price = parseFloat(priceInput?.value);
+            currentPurchaseConfigs[p.key] = {
+                enabled: avail,
+                price: isNaN(price) || price < 0 ? p.price : price
+            };
+        });
+    }
+
+    function getActivePurchases() {
+        collectCurrentConfig();
+        const productMap = getDynamicProductMap();
+        return originalPurchases
+            .filter(p => currentPurchaseConfigs[p.key]?.enabled)
+            .map(p => ({
+                ...p,
+                price: currentPurchaseConfigs[p.key].price
+            }));
+    }
+
+    // ======================
+    // OPTIMIZER (NON-BLOCKING)
+    // ======================
+    function findOptimalPurchase(initialOwned, targetProducts, onProgress, onComplete) {
+        const purchases = getActivePurchases();
+        const productMap = getDynamicProductMap();
+        const maxStates = 100000;
+        const statesPerTick = 500; // Tune for responsiveness
+
+        if (targetProducts.length === 0) {
+            onComplete({ minCost: 0, sequence: [], message: "No target products selected." });
+            return;
+        }
+
+        const initialState = {
+            ownedProducts: new Map(initialOwned.map(k => [k, productMap[k]])),
+            totalCost: 0,
+            path: []
+        };
+
+        function getRemainingTargets(ownedMap) {
+            const remaining = new Set();
+            targetProducts.forEach(k => {
+                if (!ownedMap.has(k)) remaining.add(k);
+            });
+            return remaining;
+        }
+
+        function getStateKey(state) {
+            const ownedKey = [...state.ownedProducts.keys()].sort().join(',');
+            const remainingKey = [...getRemainingTargets(state.ownedProducts)].sort().join(',');
+            return `${ownedKey}|${remainingKey}`;
+        }
+
+        function calculateDiscountAndCouponsUsed(ownedProductsMap, purchaseContent) {
+            const purchaseFamilies = new Set(
+                purchaseContent.map(item => productMap[item]?.family).filter(Boolean)
+            );
+
+            const bestCouponByFamily = {};
+            for (const [productKey, productInfo] of ownedProductsMap.entries()) {
+                const couponFamily = productInfo.family;
+                const couponValue = productInfo.coupon;
+                if (!purchaseFamilies.has(couponFamily)) {
+                    if (!bestCouponByFamily[couponFamily] || couponValue < bestCouponByFamily[couponFamily]) {
+                        bestCouponByFamily[couponFamily] = couponValue;
+                    }
+                }
+            }
+
+            let multiplier = 1.0;
+            const usedCoupons = [];
+            for (const [family, couponValue] of Object.entries(bestCouponByFamily)) {
+                multiplier *= couponValue;
+                usedCoupons.push(`${family}:${couponValue}`);
+            }
+            return { multiplier, usedCoupons };
+        }
+
+        // Search state
+        const openSet = [initialState];
+        const visited = new Set();
+        let statesExplored = 0;
+        let finished = false;
+
+        function searchTick() {
+            if (finished) return;
+
+            let processed = 0;
+            while (openSet.length > 0 && processed < statesPerTick && statesExplored < maxStates) {
+                statesExplored++;
+                processed++;
+
+                openSet.sort((a, b) => a.totalCost - b.totalCost);
+                const currentState = openSet.shift();
+                const stateKey = getStateKey(currentState);
+                if (visited.has(stateKey)) continue;
+                visited.add(stateKey);
+
+                const remaining = getRemainingTargets(currentState.ownedProducts);
+                if (remaining.size === 0) {
+                    finished = true;
+                    onComplete({
+                        minCost: currentState.totalCost,
+                        sequence: currentState.path,
+                        statesExplored
+                    });
+                    return;
+                }
+
+                for (const purchase of purchases) {
+                    if (purchase.prereq && !currentState.ownedProducts.has(purchase.prereq)) {
+                        continue;
+                    }
+
+                    const { multiplier, usedCoupons } = calculateDiscountAndCouponsUsed(
+                        currentState.ownedProducts,
+                        purchase.content
+                    );
+                    const effectiveCost = purchase.price * multiplier;
+
+                    const newOwned = new Map(currentState.ownedProducts);
+                    if (purchase.prereq) {
+                        newOwned.delete(purchase.prereq);
+                    }
+                    purchase.content.forEach(item => {
+                        if (productMap[item]) newOwned.set(item, productMap[item]);
+                    });
+
+                    const newState = {
+                        ownedProducts: newOwned,
+                        totalCost: currentState.totalCost + effectiveCost,
+                        path: [...currentState.path, {
+                            items: purchase.content,
+                            label: purchase.label,
+                            originalPrice: purchase.price,
+                            discountedPrice: effectiveCost,
+                            multiplier,
+                            usedCoupons,
+                            prereq: purchase.prereq || null
+                        }]
+                    };
+
+                    const newStateKey = getStateKey(newState);
+                    if (!visited.has(newStateKey)) {
+                        openSet.push(newState);
+                    }
+                }
+            }
+
+            if (openSet.length === 0 || statesExplored >= maxStates) {
+                finished = true;
+                onComplete({
+                    minCost: Infinity,
+                    sequence: [],
+                    error: statesExplored >= maxStates
+                        ? "Search stopped: too many states explored."
+                        : "No valid solution found."
+                });
+            } else {
+                onProgress(`Searching... (${statesExplored} states explored)`);
+                setTimeout(searchTick, 0);
+            }
+        }
+
+        searchTick();
+    }
+
+    // ======================
+    // RUN
+    // ======================
+    function runOptimizer() {
+        const resultDiv = document.getElementById('result');
+        resultDiv.innerHTML = 'Starting search...';
+
+        const owned = products.map(p => p.key).filter(key =>
+            document.getElementById(`owned-${key}`).checked
+        );
+        const targets = products.map(p => p.key).filter(key =>
+            document.getElementById(`target-${key}`).checked
+        );
+
+        if (targets.length === 0) {
+            resultDiv.innerHTML = '<span class="error">Please select at least one target product.</span>';
+            return;
+        }
+
+        function onProgress(message) {
+            resultDiv.innerHTML = `<em>${message}</em>`;
+        }
+
+        function onComplete(result) {
+            let output = '';
+            if (result.error) {
+                output = `Error: ${result.error}`;
+            } else if (result.message) {
+                output = result.message;
+            } else if (result.minCost === Infinity) {
+                output = 'No solution found within search limit.';
+            } else {
+                output = `✅ Optimal Total Cost: $${result.minCost.toFixed(2)}\n`;
+                output += `States explored: ${result.statesExplored}\n\n`;
+                output += "Purchase sequence:\n";
+                result.sequence.forEach((step, i) => {
+                    const couponsStr = step.usedCoupons.length > 0
+                        ? ` [Coupons: ${step.usedCoupons.join(', ')}]`
+                        : '';
+                    const prereqStr = step.prereq
+                        ? ` (trades in: ${getProductName(step.prereq)})`
+                        : '';
+                    output += `${i + 1}. ${step.label}\n` +
+                              `   $${step.originalPrice} → $${step.discountedPrice.toFixed(2)} ` +
+                              `(×${step.multiplier.toFixed(4)})${couponsStr}${prereqStr}\n`;
+                });
+            }
+            resultDiv.innerHTML = `<pre>${output}</pre>`;
+        }
+
+        findOptimalPurchase(owned, targets, onProgress, onComplete);
+    }
+
+    // ======================
+    // INIT
+    // ======================
+    window.onload = () => {
+        initConfigs();
+        renderCheckboxes();
+        renderCouponEditor();
+        renderPurchaseEditor();
+    };
+  </script>
+</body>
+</html>
